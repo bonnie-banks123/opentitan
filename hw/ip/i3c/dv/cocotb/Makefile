@@ -13,7 +13,7 @@ ARCHIVE := $(BUILD)/$(MODEL_REV).tar.gz
 MODEL := $(BUILD)/cocotbext-i3c/$(MODEL_REV)
 export PYTHONPATH := $(CURDIR)/tests:$(MODEL)/src:$(REPO)/util
 
-.PHONY: setup check test waves
+.PHONY: setup check test extended regression waves
 setup: $(ARCHIVE)
 	echo "$(MODEL_SHA256)  $<" | sha256sum --check
 	mkdir -p $(MODEL)
@@ -32,6 +32,12 @@ check:
 
 test:
 	$(VENV)/bin/python run.py $(ARGS)
+
+extended:
+	$(VENV)/bin/python run.py --suite extended $(ARGS)
+
+regression:
+	$(VENV)/bin/python run.py --suite all $(ARGS)
 
 waves:
 	$(VENV)/bin/python run.py --waves $(ARGS)

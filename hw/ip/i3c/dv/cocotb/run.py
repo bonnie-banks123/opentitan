@@ -28,6 +28,20 @@ SMOKE_TESTS = (
     "smoke_wrong_address", "smoke_reset_recovery",
 )
 
+EXTENDED_TESTS = (
+    "empty_then_ready", "wrong_read_preserves_data", "repeated_start", "tx_queue_order",
+    "virtual_target_writes", "virtual_target_reads", "rx_interrupt", "concurrent_rx",
+)
+SUITES = {"smoke": SMOKE_TESTS, "extended": EXTENDED_TESTS}
+
+
+def select_tests(suite="smoke", test=None):
+    """Return the exact (JUnit class, test name) pairs for this run."""
+    if test is not None:
+        return [(f"test_{group}", test) for group, names in SUITES.items() if test in names]
+    groups = SUITES if suite == "all" else (suite,)
+    return [(f"test_{group}", name) for group in groups for name in SUITES[group]]
+
 
 def checkout_info():
     if not (REPO / ".git").exists():
@@ -45,9 +59,9 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check_results(path, module, selected):
+def check_results(path, selected):
     tests = list(ET.parse(path).iter("testcase"))
-    expected = Counter((module, name) for name in selected)
+    expected = Counter(selected)
     actual = Counter((t.get("classname", ""), t.get("name", "")) for t in tests)
     failures = sum(t.find("failure") is not None or t.find("error") is not None for t in tests)
     skipped = sum(t.find("skipped") is not None for t in tests)
@@ -64,12 +78,15 @@ def check_results(path, module, selected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--test", choices=SMOKE_TESTS, help="Run one named smoke test")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--suite", choices=(*SUITES, "all"), default="smoke")
+    selection.add_argument("--test", choices=SMOKE_TESTS + EXTENDED_TESTS,
+                           help="Run one named test from either suite")
     parser.add_argument("--waves", action="store_true")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
     if not __debug__:
-        parser.error("Enable Python assertions to run the smoke tests")
+        parser.error("Enable Python assertions to run the I3C tests")
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     build = REPO / "build/i3c-cocotb"
@@ -88,8 +105,8 @@ def run_simulation(args, build):
     manifest_path = build / "run.json"
     results.unlink(missing_ok=True)
     manifest_path.unlink(missing_ok=True)
-    module = "test_smoke"
-    selected = (args.test,) if args.test else SMOKE_TESTS
+    selected = select_tests(args.suite, args.test)
+    modules = list(dict.fromkeys(module for module, _ in selected))
     packages = {dist.metadata["Name"].lower(): dist.version for dist in metadata.distributions()}
     os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]
     os.environ.setdefault("CCACHE_DIR", str(build / "ccache"))
@@ -141,7 +158,7 @@ def run_simulation(args, build):
     manifest = {
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "status": "running", "seed": 1, "waves": args.waves,
-        "expected_tests": [f"{module}.{name}" for name in selected],
+        "expected_tests": [f"{module}.{name}" for module, name in selected],
         "opentitan": checkout_info(), "packages": packages,
         "model_revision": MODEL.name,
         "model_files": {str(p.relative_to(MODEL)): sha256(p)
@@ -158,11 +175,11 @@ def run_simulation(args, build):
     try:
         runner.test(
             hdl_toplevel="i3c_smoke", hdl_toplevel_lang="verilog",
-            test_module=module, testcase=args.test,
+            test_module=modules, testcase=args.test,
             build_dir=build / "sim", test_dir=build, results_xml=results, waves=args.waves,
             seed=1, log_file=build / "simulation.log",
         )
-        manifest.update(check_results(results, module, selected))
+        manifest.update(check_results(results, selected))
     except (Exception, SystemExit) as error:
         manifest.update(status="error", error=str(error))
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")

@@ -57,7 +57,7 @@ The memory windows are handled as follows:
 ## Building and running tests
 
 For directed target-mode transfers with an external controller, see the
-[standalone cocotb and Verilator smoke tests](cocotb/README.md).
+[standalone cocotb and Verilator tests](cocotb/README.md).
 
 ### SV/UVM tests
 The [dvsim](https://github.com/lowRISC/dvsim) tool is used for building and running our tests and regressions.
